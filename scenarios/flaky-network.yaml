@@ -1,0 +1,20 @@
+name: flaky-network
+description: A 503, then a rate limit on search, then a slow note fetch.
+seed: 7
+rules:
+  - name: search-503
+    match: {tool: search_notes}
+    fault: error
+    times: 1
+    params: {message: "503 Service Unavailable"}
+  - name: search-429
+    match: {tool: search_notes}
+    fault: rate_limit
+    after: 0
+    times: 1
+    params: {retry_after_s: 1}
+  - name: slow-get
+    match: {tool: get_note}
+    fault: latency
+    times: 1
+    params: {ms: 600}

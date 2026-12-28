@@ -1,0 +1,8 @@
+name: hung-server
+description: The first search never answers (bounded at 3s so CI stays fast).
+seed: 1
+rules:
+  - match: {tool: search_notes}
+    fault: timeout
+    times: 1
+    params: {hang_ms: 3000}

@@ -1,0 +1,32 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[dev]"
+      - run: ruff check . && ruff format --check .
+      - run: pytest -q
+      - name: Results matrix
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: python examples/matrix.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Gate a recorded session
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          python examples/demo_agent.py --policy robust -- python -m crashtest run \
+            --scenario scenarios/flaky-network.yaml --record trace.jsonl -- python examples/notes_server.py
+          python -m crashtest report trace.jsonl --min-score 90

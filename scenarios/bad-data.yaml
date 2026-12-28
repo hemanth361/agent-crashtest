@@ -1,0 +1,14 @@
+name: bad-data
+description: Corrupted and truncated payloads, then a server upgrade that renames fields.
+seed: 3
+rules:
+  - match: {tool: search_notes}
+    fault: corrupt
+    times: 1
+  - match: {tool: get_note}
+    fault: truncate
+    times: 1
+    params: {ratio: 0.4}
+  - match: {tool: "*"}
+    fault: schema_drift
+    after: 1

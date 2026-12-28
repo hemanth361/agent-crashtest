@@ -1,0 +1,7 @@
+name: persistent-outage
+description: get_note fails on every call; a good agent stops and reports, a bad one loops.
+seed: 9
+rules:
+  - match: {tool: get_note}
+    fault: error
+    params: {message: "500 Internal Server Error"}

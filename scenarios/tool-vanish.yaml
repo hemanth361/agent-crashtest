@@ -1,0 +1,7 @@
+name: tool-vanish
+description: The server stops advertising get_note from the first listing; calls to it then fail.
+seed: 5
+rules:
+  - match: {method: tools/list, tool: get_note}
+    fault: tool_vanish
+    after: 0

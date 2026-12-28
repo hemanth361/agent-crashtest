@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-crashtest"
+version = "0.1.0"
+description = "Crash-test AI agents: inject faults into MCP tool traffic, record and replay sessions, and score how the agent behaves."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Hemanth Kumar Papineni"}]
+dependencies = []
+
+[project.optional-dependencies]
+yaml = ["pyyaml>=6"]
+dev = ["pytest>=8", "ruff>=0.6", "pyyaml>=6"]
+
+[project.scripts]
+crashtest = "crashtest.cli:main"
+
+[project.entry-points.pytest11]
+crashtest = "crashtest.pytest_plugin"
+
+[tool.setuptools]
+packages = ["crashtest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["SIM105"]
