@@ -4,18 +4,20 @@ crashtest run [--scenario S] [--record T.jsonl] [--report-dir D] -- <server comm
 crashtest run --replay T.jsonl [--scenario S] ...          (no server: serve the cassette)
 crashtest report T.jsonl [--json] [--min-score N]
 crashtest validate S.yaml
+crashtest fuzz --server "<server command>" [--runs N] [--seed S] -- <agent command with "{proxy}" or "{mcp_config}">
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
-from . import __version__, analysis, recorder
+from . import __version__, analysis, fuzz, recorder
 from .engine import ChaosEngine
 from .proxy import StdioProxy
-from .scenario import Scenario, ScenarioError
+from .scenario import ALL_FAULTS, Scenario, ScenarioError
 from .upstream import ReplayUpstream, SubprocessUpstream
 
 
@@ -80,6 +82,40 @@ def cmd_validate(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fuzz(a: argparse.Namespace) -> int:
+    agent = a.agent[1:] if a.agent and a.agent[0] == "--" else a.agent
+    sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]
+    with tempfile.TemporaryDirectory(prefix="crashtest-fuzz-", ignore_cleanup_errors=True) as tmp:
+        try:
+            runner = fuzz.AgentRunner(
+                agent,
+                fuzz.split_command(a.server),
+                Path(tmp),
+                min_score=a.min_score,
+                run_timeout=a.run_timeout,
+                require_success=a.require_success,
+            )
+            result = fuzz.fuzz(
+                runner,
+                runs=a.runs,
+                seed=a.seed,
+                faults=[f.strip() for f in a.faults.split(",") if f.strip()] if a.faults else sorted(ALL_FAULTS),
+                max_rules=a.max_rules,
+                faults_per_tool=a.faults_per_tool,
+                max_shrink_runs=a.max_shrink_runs,
+                log=lambda m: print(f"crashtest: {m}", file=sys.stderr, flush=True),
+            )
+        except (fuzz.FuzzError, ValueError) as e:
+            print(f"crashtest fuzz: {e}", file=sys.stderr)
+            for log in sorted(Path(tmp).glob("*.log"))[-1:]:  # the directory is about to go: show why
+                print(log.read_text(encoding="utf-8", errors="replace")[-2000:], file=sys.stderr)
+            return 2
+        fuzz.write_results(result, Path(a.out))
+    print(fuzz.to_markdown(result))
+    print(f"crashtest: wrote {a.out}", file=sys.stderr)
+    return 1 if result.failing else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="crashtest", description="Crash-test AI agents against misbehaving MCP tools.")
     p.add_argument("--version", action="version", version=__version__)
@@ -103,6 +139,21 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("validate", help="check a scenario file")
     v.add_argument("scenario")
     v.set_defaults(fn=cmd_validate)
+
+    f = sub.add_parser("fuzz", help="random scenarios against an agent command; shrink failures to a minimal scenario")
+    f.add_argument("--server", required=True, help="MCP server command, as one string or a JSON array")
+    f.add_argument("--runs", type=int, default=25, help="scenarios to generate (default 25)")
+    f.add_argument("--seed", type=int, default=0, help="same seed, same scenarios")
+    f.add_argument("--faults", help=f"comma-separated subset of: {', '.join(sorted(ALL_FAULTS))}")
+    f.add_argument("--max-rules", type=int, default=4)
+    f.add_argument("--faults-per-tool", type=int, default=fuzz.MAX_FAULTS_PER_TOOL, help="set to the agent's retries")
+    f.add_argument("--min-score", type=int, default=75, help="a lower score is a failure (default 75, grade B)")
+    f.add_argument("--require-success", action="store_true", help="a non-zero agent exit code is a failure")
+    f.add_argument("--run-timeout", type=float, default=120.0, help="seconds before an agent run counts as a hang")
+    f.add_argument("--max-shrink-runs", type=int, default=40, help="agent runs allowed per shrink")
+    f.add_argument("--out", default="fuzz-out", help="fuzz.md, fuzz.json, min-*.json scenarios and traces")
+    f.add_argument("agent", nargs=argparse.REMAINDER, help='-- agent command containing "{proxy}" or "{mcp_config}"')
+    f.set_defaults(fn=cmd_fuzz)
 
     a = p.parse_args(argv)
     try:

@@ -24,6 +24,12 @@ jobs:
       - name: Results matrix
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: python examples/matrix.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Fuzz the robust demo agent
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          python -m crashtest fuzz --runs 25 --seed 1 --server "python examples/notes_server.py" \
+            -- python examples/demo_agent.py --policy robust -- "{proxy}" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
       - name: Gate a recorded session
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: |

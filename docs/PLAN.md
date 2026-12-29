@@ -34,7 +34,8 @@ No code change in the agent or the server: you wrap the server command in the MC
 | M6 | Resilience analyzer + report | retry / recovery / loop / give-up / canary-propagation metrics with tests |
 | M7 | CLI, pytest plugin, examples | `crashtest run`, `replay`, `report`; fixture for pytest |
 | M8 | CI (Linux + Windows), README, publish | green on both OSes |
-| Next | HTTP transport, scenario fuzzing, multi-model comparison matrix, Claude live agent example |
+| M9 | `crashtest fuzz` with shrinking (done) | each demo policy's flaw found and reduced to one rule; robust agent passes |
+| Next | HTTP transport, multi-model comparison matrix, Claude live agent example |
 
 ## Risks
 - Windows stdio: async stdin reading is unreliable on Windows -> use threads (see DECISIONS D3).

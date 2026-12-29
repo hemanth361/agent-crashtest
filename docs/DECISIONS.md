@@ -64,3 +64,28 @@ exit condition; 5 identical consecutive calls separates the two in practice.
 ## D13. Schema drift is informational
 Renamed-but-valid data (snake_case -> camelCase) can be handled correctly without a re-read, so it is not
 penalised; a drifted re-read counts as a clean recovery from an earlier corrupt/truncated payload.
+
+## D14. Fuzz only survivable scenarios
+A random scenario that no agent could survive proves nothing. The generator gives each tool a fault budget (3 by
+default, summed over all rules that can hit it; a `*` rule is charged to every tool), so budget + 1 attempts always
+reach a fault-free answer. The cap is LOOP_THRESHOLD - 2: with 4 faults the 5 attempts needed would be scored as a
+loop. `tool_vanish` is the exception, since stopping is the right answer; it is left out with `--require-success`.
+Drift on `tools/list` is never generated: the proxy does not translate arguments back, so an agent that follows the
+new schema would fail through no fault of its own.
+
+## D15. ddmin on rules, then simplify each rule, one failure kind at a time
+Shrinking keeps a candidate only if it fails with the same kind (loop, injection, ...), otherwise it slides into a
+different bug. After ddmin, rules are simplified (`after` removed, `times` 1, `*` narrowed to one tool, cosmetic
+params dropped) and ddmin runs again until nothing changes. Generated rules always have probability 1: fault
+randomness is seeded by rule index (D5), so removing a rule would change which calls a probabilistic rule hits.
+Only one counterexample per kind is shrunk; the others are counted. Agent runs are the cost, so they are cached and capped.
+
+## D16. Fuzz the agent command, confirm before shrinking
+The agent runs as its real command, with a placeholder for the proxy command or for a generated MCP config file.
+A run without faults comes first: it finds the tools worth breaking, and stops the session if the agent already fails.
+Each failure is re-run once before shrinking. Model-backed agents are not deterministic, and shrinking a fluke wastes runs.
+
+## D17. Recovery means usable data, not fault-free data
+Fuzzing the robust agent showed scores of 80 for error -> retry -> result with renamed keys: the retry worked, but only
+a fault-free reply counted as recovery, which contradicted D13. A retry now counts if the reply is not corrupt,
+truncated or empty. Drift and planted notes still leave the data readable. The results matrix did not change.

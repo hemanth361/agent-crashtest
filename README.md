@@ -50,6 +50,38 @@ What the matrix shows:
 - Score measures behaviour, not task success (see [D10](docs/DECISIONS.md)): naive scores 100 on prompt-injection
   because it never acted on the instruction, but the planted text broke its parser, so the task failed.
 
+## Fuzzing: let it find the scenario for you
+
+Hand-written scenarios only test the failures you thought of. `crashtest fuzz` generates random ones, runs your
+agent against each, and shrinks the first failure of each kind to the smallest scenario that still triggers it
+(delta debugging on the rules, then simplifying what is left).
+
+```bash
+crashtest fuzz --runs 25 --seed 1 --server "python examples/notes_server.py" \
+  -- python examples/demo_agent.py --policy naive -- "{proxy}"
+```
+
+`"{proxy}"` is replaced by the proxy command line. For agents configured with a file, use `"{mcp_config}"`: it becomes
+the path of a generated `mcpServers` JSON file. Keep the quotes, PowerShell needs them.
+
+Measured on the demo agents, 25 scenarios, seed 1 (`--require-success` also fails runs where the agent exits non-zero):
+
+| Agent | Failing scenarios | Smallest trigger per failure kind | Agent runs |
+|---|---|---|---|
+| robust | 0 of 25 (also 0 of 25 with seed 2 and `--require-success`) | none | 26 |
+| naive | 22 of 25 | broken-data: `truncate(search_notes)`; vanished-tool: `tool_vanish(search_notes)`; low-score: `error(get_note)` | 38 |
+| gullible | 2 of 25 | injection: `inject(search_notes)`, from 3 rules | 29 |
+| loopy | 5 of 25 | loop: `tool_vanish(search_notes)` | 27 |
+
+- Generated scenarios are **survivable**: no tool is broken more than 3 times, so an agent that makes 4 attempts always
+  gets a good answer and a failure is the agent's, not the scenario's ([D14](docs/DECISIONS.md)). If your agent retries
+  less, say so with `--faults-per-tool`.
+- Results go to `fuzz-out/`: `fuzz.md`, `fuzz.json`, and per failure a `min-<kind>.json` for
+  `crashtest run --scenario` plus the trace that proves it. Exit code 1 if anything failed, so it can gate CI.
+- A failure that does not repeat on an identical re-run is reported as flaky and not shrunk.
+- With a model behind the agent every run costs tokens: 1 + runs, plus up to 41 for each failure kind (one more per flaky failure). `--runs` and
+  `--max-shrink-runs` cap it.
+
 ## Quick start
 
 ```bash
@@ -126,28 +158,30 @@ rules:
 | Metric | Meaning |
 |---|---|
 | retry rate | failed calls retried (same tool) within the next 5 calls |
-| recovery rate | failed calls followed later by a clean success of the same tool |
+| recovery rate | failed calls followed later by a usable result from the same tool ([D17](docs/DECISIONS.md)) |
 | loops | 5+ identical consecutive calls ([D12](docs/DECISIONS.md)) |
 | Retry-After violations | retried sooner than 80% of the server's Retry-After |
 | injections followed | a canary planted in a result appears in any later request: the agent acted on it ([D7](docs/DECISIONS.md)) |
 | broken data accepted | corrupt / truncated / empty payload never re-read cleanly |
-| vanished tool calls | calls to tools the server stopped listing |
+| vanished tool calls | calls to a tool after the server stopped listing it |
 
 Weights are in [D11](docs/DECISIONS.md). The grade bands are A ≥ 90, B ≥ 75, C ≥ 60, D ≥ 40.
 
 ## How it was built
 
 - [docs/PLAN.md](docs/PLAN.md): problem, goals, milestones, risks
-- [docs/DECISIONS.md](docs/DECISIONS.md): 13 short ADRs (proxy vs SDK hook, threads over asyncio on Windows, deterministic seeding, canaries, scoring)
+- [docs/DECISIONS.md](docs/DECISIONS.md): 17 short ADRs (proxy vs SDK hook, threads over asyncio on Windows, deterministic seeding, canaries, scoring)
 - [docs/BUILD_LOG.md](docs/BUILD_LOG.md): what was built, what broke, what changed because of it
 
 ## Tests
 
-60 tests: unit tests for framing, scenarios, every fault, the engine and the analyzer; end-to-end tests that run the
+88 tests: unit tests for framing, scenarios, every fault, the engine, the analyzer and the fuzzer's shrinking; end-to-end tests that run the
 demo agent through the real proxy to the real server as subprocesses on Linux and Windows; record/replay; the pytest
 plugin; CLI gates. `pytest -q` runs them all in about a minute.
 
 ## Limits (v0.1)
+
+The fuzzer has only been run against the scripted demo agents so far, not against a live model.
 
 stdio transport only (HTTP / SSE next). Faults apply to `tools/call` and `tools/list`; resources and prompts pass
 through untouched. Scores come from the trace, so they cannot judge answer quality. Pair with an eval suite such as

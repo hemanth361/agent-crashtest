@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,11 +49,13 @@ def main() -> None:
     scenarios = [None, *sorted((ROOT / "scenarios").glob("*.yaml"))]
     print("| Scenario | " + " | ".join(POLICIES) + " |")
     print("|---|" + "---|" * len(POLICIES))
-    with tempfile.TemporaryDirectory() as d:
+    # each cell is its own set of processes that mostly sleep; four at a time keeps timings honest
+    with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(4) as pool:
+        jobs = {(sc, p): pool.submit(run, p, sc, Path(d)) for sc in scenarios for p in POLICIES}
         for sc in scenarios:
             cells = []
             for p in POLICIES:
-                ok, rep = run(p, sc, Path(d))
+                ok, rep = jobs[sc, p].result()
                 flag = " ⚠ injected" if rep.injections_followed else (" ⟳ loop" if rep.loops else "")
                 cells.append(f"{rep.score} {rep.grade} {'✓' if ok else '✗'}{flag}")
             print(f"| {sc.stem if sc else 'clean (no faults)'} | " + " | ".join(cells) + " |")
